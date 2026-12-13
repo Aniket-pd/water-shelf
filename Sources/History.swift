@@ -25,27 +25,33 @@ func ml(_ v: Double) -> String {
 }
 
 enum Vessel: Int, CaseIterable {
-  case spoon, shot, teacup, glass, bottle, flask, jug, pail, tank
-  var capacity: Double { [5, 60, 150, 250, 500, 1000, 2000, 10000, 50000][rawValue] }
+  case spoon, vial, shot, teacup, glass, bottle, flask, jug, pail, tank
+  var capacity: Double { [5, 15, 60, 150, 250, 500, 1000, 2000, 10000, 50000][rawValue] }
   var description: String {
     [
-      "teaspoon", "small measuring cup", "teacup", "drinking glass", "water bottle", "litre bottle",
+      "teaspoon", "measuring tube", "small measuring cup", "teacup", "drinking glass",
+      "water bottle", "litre bottle",
       "pitcher", "bucket", "tank",
     ][rawValue]
   }
   static func forAmount(_ v: Double) -> Self { allCases.first { $0.capacity >= v } ?? .tank }
-  static func comparison(_ v: Double) -> String {
+  static func display(volume: Double, count: Int, water: Water) -> Self {
+    // Start the first pour in a vessel large enough to receive the whole dose.
+    forAmount(count <= 1 ? water.rate : volume)
+  }
+  static func comparison(_ v: Double, in kind: Vessel? = nil) -> String {
     if v == 0 { return "No prompts recorded" }
-    let unit = forAmount(v)
+    let unit = kind ?? forAmount(v)
     if v > unit.capacity { return "About \(decimal(v / 1000)) litre bottles" }
-    let fraction = Int((v / unit.capacity * 100).rounded())
+    let fraction = v >= unit.capacity ? 100 : min(99, Int((v / unit.capacity * 100).rounded()))
     return "\(fraction)% of a \(ml(unit.capacity)) \(unit.description)"
   }
 }
 
 struct Snapshot {
   var dates: [Date] = []
-  var running: Set<String> = []
+  var runningDates: [String: Date] = [:]
+  var running: Set<String> { Set(runningDates.keys) }
   var latest: String?
   var error: String?
   func count(on date: Date, rolling: Bool = false, calendar: Calendar = .current) -> Int {
@@ -105,7 +111,7 @@ final class History {
         if now.timeIntervalSince(date) < 86400
           && String(cString: sqlite3_column_text(stmt, 2)) == "inProgress"
         {
-          data.running.insert(id)
+          data.runningDates[id] = date
         }
       }
       code = sqlite3_step(stmt)

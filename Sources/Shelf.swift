@@ -207,9 +207,11 @@ class Shelf: ArtView {
           glint(x + 18, y + 34, cream)
         }
       }
-      let amount = water.volume(counts[i])
+      let amount = app.displayVolume(counts[i], day: dates[i], now: now)
       if amount > 0 { box(x - 17, y + 50, 34, 4, 0x422436) }
-      vessel(amount, x, y + 51, tick + i * 5)
+      vessel(
+        amount, x, y + 51, tick + i * 5,
+        kind: counts[i] == 0 ? nil : Vessel.display(volume: amount, count: counts[i], water: water))
       box(x - 23, y + 58, 46, 14, 0x4a2630)
       box(x - 22, y + 59, 44, 12, active ? 0xffdb86 : (hot ? 0xbc7040 : 0x733634))
       for k in [-18, 18] { pixel(x + k - 1, y + 64, 2, 2, active ? 0xb36637 : 0xdd8e4d) }
@@ -219,7 +221,7 @@ class Shelf: ArtView {
     }
     let day = rolling ? now : dates[selected]
     let n = rolling ? data.count(on: day, rolling: true) : counts[selected]
-    let v = water.volume(n)
+    let v = app.displayVolume(n, day: day, rolling: rolling, now: now)
     let title = rolling ? "Last 24 hours" : (day == current ? "Today" : fullLabels[selected])
     otter(
       36, 268, tick, working: !data.running.isEmpty, happy: app.celebrating || app.waving, scale: 1)
@@ -230,7 +232,9 @@ class Shelf: ArtView {
     label(data.error == nil ? "≈ " + ml(v) : "Unavailable", 65, 248, 16, mint, .heavy)
     pixel(193, 240, 1, 29, 0x514053)
     label("IN EVERYDAY TERMS", 208, 240, 6.1, gold, .heavy)
-    label(data.error ?? Vessel.comparison(v), 208, 252, 8.5, cream, .semibold)
+    label(
+      data.error ?? Vessel.comparison(v, in: .display(volume: v, count: n, water: water)), 208, 252,
+      8.5, cream, .semibold)
     button(14, 288, 112, water.label + "  ▾", false, hover.y > 281 && hover.x < 133)
     label("≈ " + ml(water.rate) + " per prompt", 137, 291, 6.7, 0xe1d2d5, .medium)
     label(

@@ -36,11 +36,23 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let history = History(), queue = DispatchQueue(label: "WaterShelf.history", qos: .utility)
   var data = Snapshot(), todayCount = 0
   var target = NSRect.zero
+  var pours = PourState()
+  func displayVolume(_ n: Int, day: Date, rolling: Bool = false, now: Date) -> Double {
+    if reduced { return water.volume(n) }
+    return pours.estimate(count: n, water: water, day: day, rolling: rolling, now: now)
+  }
+  var liveToday: Double {
+    let now = Date()
+    return displayVolume(todayCount, day: now, now: now)
+  }
   var water = Water(rawValue: UserDefaults.standard.object(forKey: "mode") as? Int ?? 1) ?? .grid
   var previewUntil = Date.distantPast
-  var demoing: Bool { previewUntil.timeIntervalSinceNow > -1.6 }
+  var demoing: Bool { previewUntil.timeIntervalSinceNow > -3.0 }
   var working: Bool { demoing ? previewUntil.timeIntervalSinceNow > 0 : !data.running.isEmpty }
-  var celebrating: Bool { !working && Date().timeIntervalSince(buddy.finish) < 1.6 }
+  var celebrating: Bool {
+    let age = Date().timeIntervalSince(buddy.finish)
+    return !working && age >= PourState.settling && age < PourState.settling + 1.6
+  }
   var hidden: Bool { defaults.bool(forKey: "hidden") }
 
   var timer: Timer?
@@ -88,17 +100,10 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       exit(0)
     }
     if CommandLine.arguments.contains("--preview") {
-      todayCount = 16
       water = .grid
-      for i in 0..<46 {
+      for i in 0..<56 {
         buddy.tick = i
-        if i == 5 {
-          todayCount += 1
-          data.running.insert("example")
-        }
-        if i == 30 { data.running.removeAll() }
-        if i >= 5 { buddy.start = Date().addingTimeInterval(-Double(i - 5) / 8) }
-        if i >= 30 { buddy.finish = Date().addingTimeInterval(-Double(i - 30) / 8) }
+        buddy.previewAge = Double(i) / 8
         export(buddy, "frame-\(i)")
       }
       exit(0)
@@ -126,7 +131,7 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     timer = Timer.scheduledTimer(withTimeInterval: 0.125, repeats: true) { [weak self] _ in
       self?.frame()
     }
-    timer?.tolerance = 0.02
+    timer?.tolerance = 0.01
   }
   func export(_ view: NSView, _ name: String) {
     let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
@@ -144,7 +149,10 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let visible = panel.isVisible || library.isVisible
     if step % (visible ? 8 : 80) == 0 { poll() }
     if !visible { return }
-    let fast = working || waving || celebrating || Date().timeIntervalSince(buddy.start) < 2
+    let fast =
+      working || waving || celebrating
+      || Date().timeIntervalSince(buddy.finish) < PourState.settling
+      || Date().timeIntervalSince(buddy.start) < 2
     if reduced && step % 8 != 0 { return }
     if !fast && step % 4 != 0 { return }
     let tick = reduced ? 0 : step
@@ -164,7 +172,12 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let next = history.read()
       DispatchQueue.main.async { [self] in
         reading = false
-        if next.error == nil && data.error == nil && data.latest != nil {
+        if next.error == nil {
+          pours.observe(next, now: Date())
+        }
+        if next.error == nil && data.error == nil
+          && (data.latest != nil || !data.runningDates.isEmpty)
+        {
           let newPrompt = next.latest != data.latest
           if newPrompt { buddy.start = Date() }
           if !data.running.subtracting(next.running).isEmpty || (newPrompt && next.running.isEmpty)
@@ -180,7 +193,7 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         todayCount = data.count(on: Date())
         status.button?.toolTip =
-          data.error ?? "Water Shelf · Today ≈ \(ml(water.volume(todayCount))) · \(water.label)"
+          data.error ?? "Water Shelf · Today ≈ \(ml(liveToday)) · \(water.label)"
         if panel.isVisible { buddy.needsDisplay = true }
         if library.isVisible { shelf.needsDisplay = true }
       }
@@ -266,7 +279,7 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc func reduce() { defaults.set(!defaults.bool(forKey: "reduce"), forKey: "reduce") }
   @objc func preview() {
     buddy.start = Date()
-    previewUntil = Date().addingTimeInterval(3)
+    previewUntil = buddy.start.addingTimeInterval(4)
     buddy.finish = previewUntil
   }
   @objc func mode(_ sender: NSMenuItem) {
@@ -297,7 +310,7 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       i.target = self
       return i
     }
-    _ = item(data.error ?? "Today ≈ \(ml(water.volume(todayCount))) · \(todayCount) prompts", nil)
+    _ = item(data.error ?? "Today ≈ \(ml(liveToday)) · \(todayCount) prompts", nil)
     _ = item("Open Water Shelf", #selector(showShelf))
     item(water.label, nil).submenu = modes()
     menu.addItem(.separator())
@@ -314,7 +327,9 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let alert = NSAlert()
     alert.messageText = "Where does the water come from?"
     alert.informativeText = """
-      Each submitted Codex prompt adds one estimate, including stopped tasks. Pip pumps while a task runs. The animation doesn’t add extra water.
+      The gold strip shows the latest prompt. The total above it is for today.
+
+      Each submitted Codex prompt adds one estimate, including stopped tasks. Pip pours part of the estimate during work and finishes when the turn ends. The timing is illustrative. The waterline and quarter marks follow the container’s shape.
 
       OpenAI’s July 2026 averages for ChatGPT and Codex are 0.97 mL for on-site cooling, 11 mL for US electricity generation, or 5.7 mL when reservoir evaporation is excluded. Choose one view at a time using the shelf’s lower left menu.
 

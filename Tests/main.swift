@@ -42,3 +42,50 @@ precondition(History(path: temp.path + "-missing").read().error != nil)
 print(
   "Passed • midnight, 24 hours, de-duplication, subagents, completion, missing database, water rates and vessels"
 )
+
+// Integrate the drawn slices independently of the inversion algorithm.
+for vessel in Vessel.allCases {
+  let shape = vessel.shape
+  var previous = Double(shape.bottom)
+  for step in 0...100 {
+    let fraction = Double(step) / 100
+    let y = shape.surface(vessel.capacity * fraction)
+    precondition(y <= previous && y >= Double(shape.rim))
+    previous = y
+    var visible = 0.0
+    for j in shape.rim..<shape.bottom {
+      let filled = min(1, max(0, Double(j + 1) - y))
+      visible += filled * pow(Double(shape.widths[j] - 1), 2)
+    }
+    precondition(abs(visible / shape.total - fraction) < 0.000001)
+  }
+  precondition(shape.surface(vessel.capacity * 2) == Double(shape.rim))
+}
+precondition(Vessel.bottle.shape.surface(250) > Double(Vessel.bottle.shape.height) / 2)
+precondition(Vessel.forAmount(11) == .vial)
+var live = PourState()
+live.observe(data, now: now)
+func estimate(_ seconds: Double, _ rate: Water = .grid) -> Double {
+  live.estimate(count: 2, water: rate, day: now, now: now.addingTimeInterval(seconds))
+}
+precondition(estimate(0) == 11 && estimate(1) > 11 && estimate(2) > estimate(1))
+let before = estimate(3)
+live.observe(new, now: now.addingTimeInterval(3))
+precondition(before == estimate(3) && estimate(4) > before && estimate(4) < 22)
+for water in Water.allCases { precondition(estimate(5, water) == water.volume(2)) }
+var rapid = PourState()
+rapid.observe(Snapshot(), now: now)
+rapid.observe(new, now: now.addingTimeInterval(3))
+precondition(rapid.estimate(count: 2, water: .grid, day: now, now: now.addingTimeInterval(3)) == 11)
+precondition(rapid.estimate(count: 2, water: .grid, day: now, now: now.addingTimeInterval(5)) == 22)
+let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: now)!
+let parallel = Snapshot(dates: [now, now], runningDates: ["a": now, "b": now], latest: "a")
+live.observe(parallel, now: now)
+precondition(estimate(0) == 0 && estimate(3600) < 22)
+precondition(live.estimate(count: 1, water: .grid, day: nextDay, now: nextDay) == 11)
+precondition(
+  live.estimate(
+    count: 1, water: .grid, day: now.addingTimeInterval(86400), rolling: true, now: nextDay) == 11)
+print(
+  "Passed • calibrated volume, gradual pour, partial pixels, rapid and simultaneous tasks, rollover"
+)

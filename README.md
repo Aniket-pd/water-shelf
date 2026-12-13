@@ -28,6 +28,14 @@ Prefer Terminal? Download the **Source code (zip)** from the [latest release](ht
 
 Pip appears when Codex is in front. Water Shelf runs separately from Codex and leaves its companion settings alone. Open Water Shelf from your Applications folder after a restart. To uninstall, quit from the droplet menu and move the app to the Trash.
 
+## Reading the live pour
+
+Pip starts pouring when a local Codex turn appears. The number above Pip is today’s estimated volume. The gold strip shows how much of the latest prompt has poured so far. Hover between prompts to check the total. Try **Preview animation** from the droplet menu to watch a single sample without changing your history.
+
+One prompt at the default rate fills **11 mL of a 15 mL measuring tube**, about 73%. As your day progresses, Pip moves the water to larger vessels. Each white graduation marks another quarter of the container’s capacity. The marks can be closer together in wider sections. A jump to a larger container can lower the waterline even as total millilitres increase.
+
+Codex provides start and finish events. The animation eases the estimate in while a prompt runs and pours the remainder at completion. Its pace is illustrative. It cannot measure water flow or predict the amount of work remaining. Reduce Motion shows the full estimate immediately.
+
 ## What the water means
 
 The estimate is the number of local user turns multiplied by one of the means from [OpenAI's report, Table 1](https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf#page=11). Pick a view at the bottom left of the shelf.

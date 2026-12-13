@@ -18,13 +18,14 @@ Quit the installed copy before running a development build. To test an update, r
 | --- | --- |
 | Sources/main.swift | Window placement, activity polling, menu and app lifecycle |
 | Sources/History.swift | Turn index reader, date windows, water assumptions and units |
+| Sources/Pour.swift | Per-turn interpolation and calibrated vessel geometry |
 | Sources/Companion.swift | Floating panel, dragging, pump and water animation |
 | Sources/Shelf.swift | Shelf interactions, dates and summaries |
 | Sources/Room.swift and Pixel.swift | Original pixel art and rendering helpers |
 | Tests/main.swift | Temporary database fixtures for the history reader |
 | build.sh and install.sh | Local build, ad-hoc signing, safe upgrade and launch |
 
-If Codex changes the schema, start with a small synthetic fixture that reproduces the change. Check both existing and new formats. Use read-only metadata and avoid selecting message text. Keep estimates separate from measured usage. Cite a primary source for changes to water rates.
+If Codex changes the schema, start with a small synthetic fixture that reproduces the change. Check both existing and new formats. Use read-only metadata and avoid selecting message text. When adding a container, update the capacities and the visible profile together. The tests integrate every cross-section back to volume. Keep estimates separate from measured usage. Cite a primary source for changes to water rates.
 
 Use `xcrun swift-format format -i -r Sources Tests` with Xcode 26 to format Swift. Preview artwork can be regenerated with `./scripts/preview.sh` on a Mac with a graphical session and ffmpeg installed. It uses synthetic activity. Keep real usage, personal paths, databases, generated builds and private screenshots out of commits and issues.
 

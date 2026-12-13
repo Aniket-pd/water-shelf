@@ -3,6 +3,7 @@ import AppKit
 final class Companion: ArtView {
   var start = Date.distantPast, finish = Date.distantPast
   var dragging = false
+  var previewAge: Double?
   private var origin = NSPoint.zero, mouse = NSPoint.zero
   override func mouseDown(with event: NSEvent) {
     if event.modifierFlags.contains(.control) {
@@ -32,13 +33,16 @@ final class Companion: ArtView {
   }
   override func render() {
     guard let app else { return }
-    let age = Date().timeIntervalSince(start)
-    let end = Date().timeIntervalSince(finish)
-    let working = app.working
-    let happy = app.celebrating
-    let n = app.todayCount
-    let water = app.water
-    let amount = water.volume(n)
+    let now = Date()
+    let preview = previewAge ?? (app.demoing ? now.timeIntervalSince(app.previewUntil) + 4 : nil)
+    let working = preview.map { $0 < 4 } ?? app.working
+    let happy = preview.map { $0 >= 4 + PourState.settling } ?? app.celebrating
+    let part = preview.map { PourState.preview(at: $0) } ?? app.pours.lastPour(on: now, now: now)
+    let flowing = !app.reduced && (part ?? 1) < 1
+    // A preview pours just one sample. Its activity never enters the live count.
+    let amount = preview == nil ? app.liveToday : app.water.rate * (app.reduced ? 1 : part ?? 1)
+    let v = Vessel.display(
+      volume: amount, count: preview == nil ? app.todayCount : 1, water: app.water)
     let hovered = hover.x >= 0 && !dragging
     // A small oak platform and tufts of greenery.
     box(1, 58, 80, 6, ink)
@@ -80,26 +84,37 @@ final class Companion: ArtView {
     pixel(26, 47 + lift, 3, 2, 0xef5742)
     box(33, 43, 5, 5, ink, 1)
     pixel(34, 44, 3, 3, gold)
-    let v = Vessel.forAmount(amount)
-    let height = [7, 16, 19, 27, 32, 37, 36, 30, 39][v.rawValue]
-    if working || end < 0.35 {
-      let len = max(1, 40 - height)
-      for i in 0..<len where (i + tick * 2) % 9 < 5 {
-        pixel(58, 18 + i, 3, 1, 0x178cb1)
-        pixel(59, 18 + i, 1, 1, 0x9cfff8)
+    if flowing {
+      let top = 58 - v.shape.height
+      for j in 18..<max(18, top) {
+        pixel(58, j, 2, 1, 0x31cddd)
+        if (tick * 3 - j + 99) % 7 < 3 { pixel(59, j, 1, 1, 0xe1fffa) }
       }
-      pixel(55 + tick % 3, 56 - height - tick % 3, 2, 2, mint)
-      pixel(63, 55 - height + tick % 4, 2, 2, mint)
     }
-    let fill = !app.reduced && n > 0 && age < 1.3 ? 1 - (1 - max(0, age) / 1.3) / Double(n) : 1
-    vessel(max(0.001, amount), 59, 58, tick, fill: n == 0 ? 0 : fill, open: working)
-    if hovered || happy || age < 1.8 || app.data.error != nil {
-      let message =
-        app.data.error != nil
-        ? "History offline"
-        : (hovered ? "≈ " + ml(amount) : (app.demoing ? "Preview" : "≈ +" + ml(water.rate)))
-      box(0, 0, app.data.error != nil ? 48 : 34, 13, ink)
-      label(message, app.data.error != nil ? 24 : 17, 2.7, 5.8, mint, .bold, center: true)
+    vessel(amount, 59, 58, tick, open: flowing, kind: v)
+    if hovered || happy || working || flowing || preview != nil || app.data.error != nil {
+      // Keep small increments legible even when their physical height is below one pixel.
+      let ratio = amount / v.capacity
+      let percent = ratio >= 1 ? 100 : min(99, Int((ratio * 100).rounded()))
+      let volume = decimal(amount, 2)
+      let value = amount >= 10000 ? ml(amount) : volume + " mL"
+      let message = app.data.error == nil || preview != nil ? value : "Offline"
+      box(0, 0, 34, 28, ink, 3)
+      label(
+        preview == nil ? "≈" + message : message, 17, 2, message.count > 8 ? 5.2 : 5.8, mint,
+        .bold, center: true, maxWidth: 31)
+      let scale = String(percent) + "% of " + ml(v.capacity).replacingOccurrences(of: " ", with: "")
+      label(scale, 17, 9, scale.count > 12 ? 4.6 : 5.0, cream, .medium, center: true, maxWidth: 31)
+      // When the vessel is large a single prompt can move its level less than
+      // a pixel. The gold strip has its own scale of one incoming prompt.
+      let pouring = flowing || happy || preview != nil
+      let fraction = pouring ? (app.reduced ? 1 : part ?? 1) : min(1, ratio)
+      pixel(3, 17, 28, 2, 0x41405b)
+      color(pouring ? gold : mint).setFill()
+      NSRect(x: 3, y: 17, width: 28 * fraction, height: 2).fill()
+      let caption = pouring ? "+" + ml(app.water.rate * fraction) : "Today"
+      label(
+        preview == nil ? caption : "Preview", 17, 20, 5.2, gold, .bold, center: true, maxWidth: 31)
     }
   }
 }
