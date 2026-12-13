@@ -1,0 +1,339 @@
+import AppKit
+
+class IconView: NSView {
+  override var isFlipped: Bool { true }
+  override func draw(_ dirtyRect: NSRect) {
+    let ctx = NSGraphicsContext.current!.cgContext
+    ctx.scaleBy(x: 8, y: 8)
+    let shape = NSBezierPath(
+      roundedRect: NSRect(x: 5, y: 5, width: 54, height: 54), xRadius: 12, yRadius: 12)
+    shape.addClip()
+    pixel(0, 0, 64, 64, 0x292745)
+    pixel(0, 41, 64, 23, 0x4f436d)
+    for i in 0..<6 {
+      pixel(0, 48 + i * 2, 64, 2, [0x8df4e0, 0x46cdda, 0x2abacf, 0x218abb, 0x306498, 0x334783][i])
+    }
+    otter(31, 56, 0, happy: true, scale: 2)
+    pixel(15, 49, 14, 2, 0xd8fff4)
+    pixel(33, 53, 13, 2, 0x8df4e0)
+    glint(13, 17, gold)
+  }
+}
+class ShelfWindow: NSWindow {
+  override var canBecomeKey: Bool { true }
+}
+class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
+  let defaults = UserDefaults.standard
+  let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+  let menu = NSMenu()
+  let buddy = Companion(frame: NSRect(x: 0, y: 0, width: 164, height: 132))
+  let shelf = Shelf(frame: NSRect(x: 0, y: 0, width: 792, height: 618))
+  let panel = NSPanel(
+    contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+    defer: false)
+  let library = ShelfWindow(
+    contentRect: .zero, styleMask: [.borderless, .closable], backing: .buffered, defer: false)
+  let history = History(), queue = DispatchQueue(label: "WaterShelf.history", qos: .utility)
+  var data = Snapshot(), todayCount = 0
+  var target = NSRect.zero
+  var water = Water(rawValue: UserDefaults.standard.object(forKey: "mode") as? Int ?? 1) ?? .grid
+  var previewUntil = Date.distantPast
+  var demoing: Bool { previewUntil.timeIntervalSinceNow > -1.6 }
+  var working: Bool { demoing ? previewUntil.timeIntervalSinceNow > 0 : !data.running.isEmpty }
+  var celebrating: Bool { !working && Date().timeIntervalSince(buddy.finish) < 1.6 }
+  var hidden: Bool { defaults.bool(forKey: "hidden") }
+
+  var timer: Timer?
+  var returnTo: NSRunningApplication?
+  var step = 0, reading = false, dataVersion = 0
+  var waveUntil = Date.distantPast
+  var waving: Bool { waveUntil.timeIntervalSinceNow > 0 }
+  func wave() { waveUntil = Date().addingTimeInterval(1) }
+  var reduced: Bool {
+    NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || defaults.bool(forKey: "reduce")
+  }
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    shelf.app = self
+    buddy.app = self
+    status.button?.image = NSImage(
+      systemSymbolName: "drop.fill", accessibilityDescription: "Water Shelf")
+    status.menu = menu
+    menu.delegate = self
+    panel.setContentSize(buddy.frame.size)
+    panel.contentView = buddy
+    panel.level = .floating
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.hidesOnDeactivate = false
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+    panel.acceptsMouseMovedEvents = true
+    library.setContentSize(shelf.frame.size)
+    library.contentView = shelf
+    library.isOpaque = false
+    library.backgroundColor = .clear
+    library.title = "Water Shelf"
+    library.acceptsMouseMovedEvents = true
+    library.isReleasedWhenClosed = false
+    shelf.wantsLayer = true
+    shelf.layer?.cornerRadius = 18
+    shelf.layer?.masksToBounds = true
+    library.center()
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(closing), name: NSWindow.willCloseNotification, object: library)
+    if CommandLine.arguments.contains("--icon") {
+      let icon = IconView(frame: NSRect(x: 0, y: 0, width: 512, height: 512))
+      export(icon, "icon")
+      exit(0)
+    }
+    if CommandLine.arguments.contains("--preview") {
+      todayCount = 16
+      water = .grid
+      for i in 0..<46 {
+        buddy.tick = i
+        if i == 5 {
+          todayCount += 1
+          data.running.insert("example")
+        }
+        if i == 30 { data.running.removeAll() }
+        if i >= 5 { buddy.start = Date().addingTimeInterval(-Double(i - 5) / 8) }
+        if i >= 30 { buddy.finish = Date().addingTimeInterval(-Double(i - 30) / 8) }
+        export(buddy, "frame-\(i)")
+      }
+      exit(0)
+    }
+    if CommandLine.arguments.contains("--demo") {
+      // Public artwork must always use synthetic activity.
+      let calendar = Calendar.current
+      let today = calendar.startOfDay(for: Date())
+      let prompts = [8, 21, 34, 4, 60, 15, 93, 10, 25, 53, 7, 17]
+      water = .grid
+      for (i, count) in prompts.enumerated() {
+        let day = calendar.date(byAdding: .day, value: i - 11, to: today)!
+        data.dates.append(contentsOf: Array(repeating: day, count: count))
+      }
+      todayCount = prompts.last!
+      export(shelf, "library")
+      exit(0)
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(focusChanged), name: NSWorkspace.didActivateApplicationNotification,
+      object: nil)
+    if CommandLine.arguments.contains("--library") { showShelf() }
+    poll()
+    follow()
+    timer = Timer.scheduledTimer(withTimeInterval: 0.125, repeats: true) { [weak self] _ in
+      self?.frame()
+    }
+    timer?.tolerance = 0.02
+  }
+  func export(_ view: NSView, _ name: String) {
+    let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+    view.cacheDisplay(in: view.bounds, to: rep)
+    try! rep.representation(using: .png, properties: [:])!.write(
+      to: URL(fileURLWithPath: "\(name).png"))
+  }
+  @objc func focusChanged() {
+    follow()
+    if panel.isVisible { poll() }
+  }
+  func frame() {
+    step += 1
+    if step % 4 == 0 && !buddy.dragging { follow() }
+    let visible = panel.isVisible || library.isVisible
+    if step % (visible ? 8 : 80) == 0 { poll() }
+    if !visible { return }
+    let fast = working || waving || celebrating || Date().timeIntervalSince(buddy.start) < 2
+    if reduced && step % 8 != 0 { return }
+    if !fast && step % 4 != 0 { return }
+    let tick = reduced ? 0 : step
+    if panel.isVisible {
+      buddy.tick = tick
+      buddy.needsDisplay = true
+    }
+    if library.isVisible && library.occlusionState.contains(.visible) {
+      shelf.tick = tick
+      shelf.needsDisplay = true
+    }
+  }
+  func poll() {
+    if reading { return }
+    reading = true
+    queue.async { [self] in
+      let next = history.read()
+      DispatchQueue.main.async { [self] in
+        reading = false
+        if next.error == nil && data.error == nil && data.latest != nil {
+          let newPrompt = next.latest != data.latest
+          if newPrompt { buddy.start = Date() }
+          if !data.running.subtracting(next.running).isEmpty || (newPrompt && next.running.isEmpty)
+          {
+            buddy.finish = Date()
+          }
+        }
+        if next.error == nil {
+          if next.dates != data.dates { dataVersion += 1 }
+          data = next
+        } else {
+          data.error = next.error
+        }
+        todayCount = data.count(on: Date())
+        status.button?.toolTip =
+          data.error ?? "Water Shelf · Today ≈ \(ml(water.volume(todayCount))) · \(water.label)"
+        if panel.isVisible { buddy.needsDisplay = true }
+        if library.isVisible { shelf.needsDisplay = true }
+      }
+    }
+  }
+  func follow() {
+    guard !hidden, !library.isVisible, let front = NSWorkspace.shared.frontmostApplication,
+      front.bundleIdentifier == "com.openai.codex",
+      let frame = codexFrame(pid: front.processIdentifier)
+    else {
+      if panel.isVisible { panel.orderOut(nil) }
+      return
+    }
+    if frame != target || !panel.isVisible {
+      target = frame
+      place(nil)
+      panel.orderFrontRegardless()
+    }
+  }
+  func codexFrame(pid: pid_t) -> NSRect? {
+    guard
+      let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0)
+        as? [[String: Any]],
+      let screen = NSScreen.screens.first
+    else { return nil }
+    for w in windows
+    where w[kCGWindowOwnerPID as String] as? Int32 == pid
+      && w[kCGWindowLayer as String] as? Int == 0
+    {
+      guard let b = w[kCGWindowBounds as String] as? [String: Double], let x = b["X"],
+        let y = b["Y"],
+        let width = b["Width"], let height = b["Height"], width > 320, height > 240
+      else { continue }
+      let frame = NSRect(x: x, y: screen.frame.height - y - height, width: width, height: height)
+      if let visible = NSScreen.screens.map({ frame.intersection($0.visibleFrame) }).max(by: {
+        $0.width * $0.height < $1.width * $1.height
+      }),
+        visible.width > 170, visible.height > 145
+      {
+        return visible
+      }
+    }
+    return nil
+  }
+  func place(_ pos: NSPoint?) {
+    let w = max(1, target.width - panel.frame.width - 12)
+    let h = max(1, target.height - panel.frame.height - 12)
+    let x0 = target.minX + 6
+    let y0 = target.minY + 6
+    if let pos {
+      defaults.set(min(1, max(0, (pos.x - x0) / w)), forKey: "x")
+      defaults.set(min(1, max(0, (pos.y - y0) / h)), forKey: "y")
+    }
+    let x = defaults.object(forKey: "x") as? Double ?? 0.99
+    let y = defaults.object(forKey: "y") as? Double ?? 0.21
+    panel.setFrameOrigin(NSPoint(x: round(x0 + w * x), y: round(y0 + h * y)))
+  }
+  @objc func closing() {
+    if NSApp.isActive && returnTo?.bundleIdentifier == "com.openai.codex" { returnTo?.activate() }
+    returnTo = nil
+  }
+  @objc func showShelf() {
+    if !library.isVisible { returnTo = NSWorkspace.shared.frontmostApplication }
+    panel.orderOut(nil)
+    poll()
+    if !library.isVisible {
+      shelf.today()
+      library.center()
+    }
+    NSApp.activate(ignoringOtherApps: true)
+    library.makeKeyAndOrderFront(nil)
+    library.makeFirstResponder(shelf)
+  }
+  @objc func toggle() {
+    defaults.set(!hidden, forKey: "hidden")
+    follow()
+  }
+  @objc func reset() {
+    for key in ["hidden", "x", "y"] { defaults.removeObject(forKey: key) }
+    target = .zero
+    follow()
+  }
+  @objc func reduce() { defaults.set(!defaults.bool(forKey: "reduce"), forKey: "reduce") }
+  @objc func preview() {
+    buddy.start = Date()
+    previewUntil = Date().addingTimeInterval(3)
+    buddy.finish = previewUntil
+  }
+  @objc func mode(_ sender: NSMenuItem) {
+    water = Water(rawValue: sender.tag) ?? .grid
+    defaults.set(water.rawValue, forKey: "mode")
+    shelf.needsDisplay = true
+    buddy.needsDisplay = true
+    poll()
+  }
+  func modes() -> NSMenu {
+    let list = NSMenu()
+    for w in Water.allCases {
+      let i = list.addItem(
+        withTitle: "\(w.name) · \(ml(w.rate))", action: #selector(mode(_:)), keyEquivalent: "")
+      i.target = self
+      i.tag = w.rawValue
+      i.state = w == water ? .on : .off
+    }
+    return list
+  }
+  func chooseWater(_ view: NSView, _ whereAt: NSPoint) {
+    modes().popUp(positioning: nil, at: whereAt, in: view)
+  }
+  func menuNeedsUpdate(_ menu: NSMenu) {
+    menu.removeAllItems()
+    func item(_ title: String, _ action: Selector?) -> NSMenuItem {
+      let i = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+      i.target = self
+      return i
+    }
+    _ = item(data.error ?? "Today ≈ \(ml(water.volume(todayCount))) · \(todayCount) prompts", nil)
+    _ = item("Open Water Shelf", #selector(showShelf))
+    item(water.label, nil).submenu = modes()
+    menu.addItem(.separator())
+    _ = item(hidden ? "Show Pip in Codex" : "Hide Pip", #selector(toggle))
+    _ = item("Recenter Pip in Codex", #selector(reset))
+    _ = item("Preview animation", #selector(preview))
+    item("Reduce motion", #selector(reduce)).state = reduced ? .on : .off
+    menu.addItem(.separator())
+    _ = item("How estimates work", #selector(explain))
+    _ = item("Quit Water Shelf", #selector(quit))
+  }
+  @objc func quit() { NSApp.terminate(nil) }
+  @objc func explain() {
+    let alert = NSAlert()
+    alert.messageText = "Where does the water come from?"
+    alert.informativeText = """
+      Each submitted Codex prompt adds one estimate, including stopped tasks. Pip pumps while a task runs. The animation doesn’t add extra water.
+
+      OpenAI’s July 2026 averages for ChatGPT and Codex are 0.97 mL for on-site cooling, 11 mL for US electricity generation, or 5.7 mL when reservoir evaporation is excluded. Choose one view at a time using the shelf’s lower left menu.
+
+      These are estimates. The actual task, model and data center can change the amount significantly.
+
+      Water Shelf reads local Codex turn metadata only. Days start at local midnight. Last 24 hours counts prompts since this time yesterday. History reflects available records, so gaps can mean missing data.
+
+      Drag Pip to move him. Click for the shelf. Use ← and → to browse days and Esc to close.
+      """
+    alert.addButton(withTitle: "Done")
+    alert.addButton(withTitle: "Read report")
+    if alert.runModal() == .alertSecondButtonReturn {
+      NSWorkspace.shared.open(
+        URL(string: "https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf#page=11")!)
+    }
+  }
+}
+let application = NSApplication.shared
+let app = App()
+application.setActivationPolicy(.accessory)
+application.delegate = app
+application.run()

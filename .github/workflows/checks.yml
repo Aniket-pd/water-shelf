@@ -1,0 +1,22 @@
+name: macOS checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check scripts and app metadata
+        run: |
+          for script in *.sh scripts/*.sh; do bash -n "$script"; done
+          plutil -lint Info.plist
+      - name: Run history tests against a temporary SQLite file
+        run: ./test.sh
+      - name: Build and verify the app
+        run: ./build.sh
