@@ -30,7 +30,7 @@ Pip appears when Codex is in front. Water Shelf runs separately from Codex and l
 
 ## Reading the live pour
 
-Pip starts pouring when a local Codex turn appears. The number above Pip is today’s estimated volume. The gold strip shows how much of the latest prompt has poured so far. Hover between prompts to check the total. Try **Preview animation** from the droplet menu to watch a single sample without changing your history.
+Pip starts pouring when a local Codex turn appears. The large mint number is today’s estimate. The gold number tracks the latest prompt. The blue bar and percentage always show how full the container is. The panel uses fixed digit positions and updates up to four times a second. Clicks pass through the panel to Codex. Hover between prompts to check the total. Try **Preview animation** from the droplet menu to watch a single sample without changing your history.
 
 One prompt at the default rate fills **11 mL of a 15 mL measuring tube**, about 73%. As your day progresses, Pip moves the water to larger vessels. Each white graduation marks another quarter of the container’s capacity. The marks can be closer together in wider sections. A jump to a larger container can lower the waterline even as total millilitres increase.
 

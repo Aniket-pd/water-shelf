@@ -3,7 +3,7 @@ import AppKit
 final class Companion: ArtView {
   var start = Date.distantPast, finish = Date.distantPast
   var dragging = false
-  var previewAge: Double?
+  var reading: Reading?
   private var origin = NSPoint.zero, mouse = NSPoint.zero
   override func mouseDown(with event: NSEvent) {
     if event.modifierFlags.contains(.control) {
@@ -30,20 +30,19 @@ final class Companion: ArtView {
   override func mouseMoved(with event: NSEvent) {
     super.mouseMoved(with: event)
     NSCursor.openHand.set()
+    app?.updateReadout()
+  }
+  override func mouseExited(with event: NSEvent) {
+    super.mouseExited(with: event)
+    app?.updateReadout()
   }
   override func render() {
-    guard let app else { return }
-    let now = Date()
-    let preview = previewAge ?? (app.demoing ? now.timeIntervalSince(app.previewUntil) + 4 : nil)
-    let working = preview.map { $0 < 4 } ?? app.working
-    let happy = preview.map { $0 >= 4 + PourState.settling } ?? app.celebrating
-    let part = preview.map { PourState.preview(at: $0) } ?? app.pours.lastPour(on: now, now: now)
-    let flowing = !app.reduced && (part ?? 1) < 1
-    // A preview pours just one sample. Its activity never enters the live count.
-    let amount = preview == nil ? app.liveToday : app.water.rate * (app.reduced ? 1 : part ?? 1)
-    let v = Vessel.display(
-      volume: amount, count: preview == nil ? app.todayCount : 1, water: app.water)
-    let hovered = hover.x >= 0 && !dragging
+    guard let reading else { return }
+    let working = reading.working
+    let happy = reading.happy
+    let flowing = reading.flowing
+    let v = reading.vessel
+    let amount = reading.amount
     // A small oak platform and tufts of greenery.
     box(1, 58, 80, 6, ink)
     pixel(4, 63, 74, 2, ink)
@@ -92,29 +91,5 @@ final class Companion: ArtView {
       }
     }
     vessel(amount, 59, 58, tick, open: flowing, kind: v)
-    if hovered || happy || working || flowing || preview != nil || app.data.error != nil {
-      // Keep small increments legible even when their physical height is below one pixel.
-      let ratio = amount / v.capacity
-      let percent = ratio >= 1 ? 100 : min(99, Int((ratio * 100).rounded()))
-      let volume = decimal(amount, 2)
-      let value = amount >= 10000 ? ml(amount) : volume + " mL"
-      let message = app.data.error == nil || preview != nil ? value : "Offline"
-      box(0, 0, 34, 28, ink, 3)
-      label(
-        preview == nil ? "≈" + message : message, 17, 2, message.count > 8 ? 5.2 : 5.8, mint,
-        .bold, center: true, maxWidth: 31)
-      let scale = String(percent) + "% of " + ml(v.capacity).replacingOccurrences(of: " ", with: "")
-      label(scale, 17, 9, scale.count > 12 ? 4.6 : 5.0, cream, .medium, center: true, maxWidth: 31)
-      // When the vessel is large a single prompt can move its level less than
-      // a pixel. The gold strip has its own scale of one incoming prompt.
-      let pouring = flowing || happy || preview != nil
-      let fraction = pouring ? (app.reduced ? 1 : part ?? 1) : min(1, ratio)
-      pixel(3, 17, 28, 2, 0x41405b)
-      color(pouring ? gold : mint).setFill()
-      NSRect(x: 3, y: 17, width: 28 * fraction, height: 2).fill()
-      let caption = pouring ? "+" + ml(app.water.rate * fraction) : "Today"
-      label(
-        preview == nil ? caption : "Preview", 17, 20, 5.2, gold, .bold, center: true, maxWidth: 31)
-    }
   }
 }

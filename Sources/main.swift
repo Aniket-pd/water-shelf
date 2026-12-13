@@ -31,6 +31,10 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let panel = NSPanel(
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
     defer: false)
+  let readout = Readout(frame: NSRect(origin: .zero, size: Readout.size))
+  let infoPanel = NSPanel(
+    contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+    defer: false)
   let library = ShelfWindow(
     contentRect: .zero, styleMask: [.borderless, .closable], backing: .buffered, defer: false)
   let history = History(), queue = DispatchQueue(label: "WaterShelf.history", qos: .utility)
@@ -81,6 +85,15 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     panel.hidesOnDeactivate = false
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
     panel.acceptsMouseMovedEvents = true
+    infoPanel.setContentSize(Readout.size)
+    infoPanel.contentView = readout
+    infoPanel.level = .floating
+    infoPanel.isOpaque = false
+    infoPanel.backgroundColor = .clear
+    infoPanel.hasShadow = false
+    infoPanel.hidesOnDeactivate = false
+    infoPanel.ignoresMouseEvents = true
+    infoPanel.collectionBehavior = panel.collectionBehavior
     library.setContentSize(shelf.frame.size)
     library.contentView = shelf
     library.isOpaque = false
@@ -101,10 +114,14 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     if CommandLine.arguments.contains("--preview") {
       water = .grid
+      let stack = PreviewStack(frame: NSRect(x: 0, y: 0, width: 164, height: 228))
+      stack.app = self
       for i in 0..<56 {
         buddy.tick = i
-        buddy.previewAge = Double(i) / 8
-        export(buddy, "frame-\(i)")
+        let sample = Reading(self, at: Date(), sampleAge: Double(i) / 8)
+        buddy.reading = sample
+        if i.isMultiple(of: 2) { readout.reading = sample }
+        export(stack, "frame-\(i)")
       }
       exit(0)
     }
@@ -143,6 +160,26 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     follow()
     if panel.isVisible { poll() }
   }
+  func updateReadout() {
+    guard panel.isVisible, !buddy.dragging, let reading = buddy.reading,
+      buddy.hover.x >= 0 || reading.working || reading.flowing || reading.happy || reading.preview
+        || reading.offline
+    else {
+      if infoPanel.isVisible { infoPanel.orderOut(nil) }
+      return
+    }
+    let origin = Readout.position(around: panel.frame, inside: target)
+    if infoPanel.frame.origin != origin { infoPanel.setFrameOrigin(origin) }
+    // Sample digits at 4 Hz while the art continues at 8 fps. Mouse movement never resets the clock.
+    if !infoPanel.isVisible || step.isMultiple(of: 2) || reading.offline != readout.reading?.offline
+    {
+      if readout.reading != reading {
+        readout.reading = reading
+        readout.needsDisplay = true
+      }
+    }
+    if !infoPanel.isVisible { infoPanel.orderFrontRegardless() }
+  }
   func frame() {
     step += 1
     if step % 4 == 0 && !buddy.dragging { follow() }
@@ -157,6 +194,8 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if !fast && step % 4 != 0 { return }
     let tick = reduced ? 0 : step
     if panel.isVisible {
+      buddy.reading = Reading(self, at: Date())
+      updateReadout()
       buddy.tick = tick
       buddy.needsDisplay = true
     }
@@ -194,7 +233,11 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         todayCount = data.count(on: Date())
         status.button?.toolTip =
           data.error ?? "Water Shelf · Today ≈ \(ml(liveToday)) · \(water.label)"
-        if panel.isVisible { buddy.needsDisplay = true }
+        if panel.isVisible {
+          buddy.reading = Reading(self, at: Date())
+          updateReadout()
+          buddy.needsDisplay = true
+        }
         if library.isVisible { shelf.needsDisplay = true }
       }
     }
@@ -204,13 +247,19 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
       front.bundleIdentifier == "com.openai.codex",
       let frame = codexFrame(pid: front.processIdentifier)
     else {
-      if panel.isVisible { panel.orderOut(nil) }
+      if panel.isVisible {
+        infoPanel.orderOut(nil)
+        panel.orderOut(nil)
+        buddy.hover = NSPoint(x: -1, y: -1)
+      }
       return
     }
     if frame != target || !panel.isVisible {
       target = frame
       place(nil)
+      buddy.reading = Reading(self, at: Date())
       panel.orderFrontRegardless()
+      updateReadout()
     }
   }
   func codexFrame(pid: pid_t) -> NSRect? {
@@ -250,6 +299,7 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let x = defaults.object(forKey: "x") as? Double ?? 0.99
     let y = defaults.object(forKey: "y") as? Double ?? 0.21
     panel.setFrameOrigin(NSPoint(x: round(x0 + w * x), y: round(y0 + h * y)))
+    updateReadout()
   }
   @objc func closing() {
     if NSApp.isActive && returnTo?.bundleIdentifier == "com.openai.codex" { returnTo?.activate() }
@@ -257,6 +307,7 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
   @objc func showShelf() {
     if !library.isVisible { returnTo = NSWorkspace.shared.frontmostApplication }
+    infoPanel.orderOut(nil)
     panel.orderOut(nil)
     poll()
     if !library.isVisible {
@@ -327,7 +378,7 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let alert = NSAlert()
     alert.messageText = "Where does the water come from?"
     alert.informativeText = """
-      The gold strip shows the latest prompt. The total above it is for today.
+      The gold number shows the latest pour. The blue bar shows how full today’s container is.
 
       Each submitted Codex prompt adds one estimate, including stopped tasks. Pip pours part of the estimate during work and finishes when the turn ends. The timing is illustrative. The waterline and quarter marks follow the container’s shape.
 

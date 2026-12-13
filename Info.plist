@@ -4,8 +4,8 @@
 <dict>
     <key>CFBundleName</key><string>Water Shelf</string>
     <key>CFBundleIdentifier</key><string>local.watershelf.Pip</string>
-    <key>CFBundleVersion</key><string>2</string>
-    <key>CFBundleShortVersionString</key><string>1.1.0</string>
+    <key>CFBundleVersion</key><string>3</string>
+    <key>CFBundleShortVersionString</key><string>1.2.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleExecutable</key><string>WaterShelf</string>
     <key>CFBundleIconFile</key><string>WaterShelf</string>

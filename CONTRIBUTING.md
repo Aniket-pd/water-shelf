@@ -19,6 +19,7 @@ Quit the installed copy before running a development build. To test an update, r
 | Sources/main.swift | Window placement, activity polling, menu and app lifecycle |
 | Sources/History.swift | Turn index reader, date windows, water assumptions and units |
 | Sources/Pour.swift | Per-turn interpolation and calibrated vessel geometry |
+| Sources/Readout.swift | Live readings, non-interactive display layout and sample preview |
 | Sources/Companion.swift | Floating panel, dragging, pump and water animation |
 | Sources/Shelf.swift | Shelf interactions, dates and summaries |
 | Sources/Room.swift and Pixel.swift | Original pixel art and rendering helpers |

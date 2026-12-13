@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 — 2026-12-14
+
+- Give the water estimate its own click-through pixel panel above Pip, with room for the total, capacity and current pour.
+- Keep digits and units at stable positions as the numbers update. The blue bar always shows container fullness.
+- Place the display below or beside Pip when there isn’t enough room above.
+
 ## 1.1.0 — 2026-12-14
 
 - Follow each prompt’s estimated water as it pours, with a live counter and a separate gold gauge for the incoming amount.
