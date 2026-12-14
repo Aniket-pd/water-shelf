@@ -19,14 +19,17 @@ struct Reading: Equatable {
     working = age.map { $0 < 4 } ?? app.working
     happy = age.map { $0 >= 4 + PourState.settling } ?? app.celebrating
     let part = age.map { PourState.preview(at: $0) } ?? app.pours.lastPour(on: now, now: now)
-    flowing = !app.reduced && (part ?? 1) < 1
+    let units = preview ? nil : app.pours.lastUnits(on: now, now: now, reduced: app.reduced)
+    flowing = !app.reduced && (units == nil ? (part ?? 1) < 1 : app.pours.receiving(now: now))
     count = preview ? 1 : app.todayCount
     amount =
       preview
       ? app.water.rate * (app.reduced ? 1 : part ?? 1)
       : app.displayVolume(count, day: now, now: now)
     vessel = Vessel.display(volume: amount, count: count, water: app.water)
-    incoming = (flowing || happy || preview) ? app.water.rate * (app.reduced ? 1 : part ?? 1) : nil
+    incoming =
+      (flowing || happy || preview || working)
+      ? app.water.rate * (units ?? (app.reduced ? 1 : part ?? 1)) : nil
   }
 }
 
@@ -74,7 +77,9 @@ final class Readout: ArtView {
       return
     }
     if let delta = r.incoming {
-      text("+" + String(format: "%.2f", delta) + " mL", 76, 5.5, 5.8, gold, right: true)
+      text(
+        "+" + (delta >= 100 ? ml(delta) : String(format: "%.2f", delta) + " mL"), 76, 5.5, 5.4,
+        gold, right: true)
     } else {
       text(
         "\(r.count) " + (r.count == 1 ? "prompt" : "prompts"), 76, 5.5, 5.1, 0xd2c8dc, right: true)

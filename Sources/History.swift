@@ -37,7 +37,7 @@ enum Vessel: Int, CaseIterable {
   static func forAmount(_ v: Double) -> Self { allCases.first { $0.capacity >= v } ?? .tank }
   static func display(volume: Double, count: Int, water: Water) -> Self {
     // Start the first pour in a vessel large enough to receive the whole dose.
-    forAmount(count <= 1 ? water.rate : volume)
+    forAmount(count <= 1 ? max(water.rate, volume) : volume)
   }
   static func comparison(_ v: Double, in kind: Vessel? = nil) -> String {
     if v == 0 { return "No prompts recorded" }
@@ -50,6 +50,8 @@ enum Vessel: Int, CaseIterable {
 
 struct Snapshot {
   var dates: [Date] = []
+  var turnDates: [String: Date] = [:]
+  var threads = Set<String>()
   var runningDates: [String: Date] = [:]
   var running: Set<String> { Set(runningDates.keys) }
   var latest: String?
@@ -61,7 +63,7 @@ struct Snapshot {
   }
 }
 
-// Only the turn index is queried. Avoid opening rollouts or the thread_items table.
+// Only turn metadata is selected here. UsageReader handles the optional usage records.
 final class History {
   private let path: String
   private var db: OpaquePointer?
@@ -89,8 +91,11 @@ final class History {
     if v >= 0 && v == priorVersion && now.timeIntervalSince(refreshed) < 60 { return prior }
     var stmt: OpaquePointer?
     defer { sqlite3_finalize(stmt) }
+    let hasThreads =
+      sqlite3_table_column_metadata(db, nil, "thread_turns", "thread_id", nil, nil, nil, nil, nil)
+      == SQLITE_OK
     let sql = """
-      SELECT turn_id, coalesce(started_at,completed_at), status
+      SELECT turn_id, coalesce(started_at,completed_at), status, \(hasThreads ? "thread_id" : "NULL")
       FROM thread_turns
       WHERE first_user_item_id IS NOT NULL AND (root_turn_id IS NULL OR root_turn_id=turn_id)
         AND coalesce(started_at,completed_at) IS NOT NULL
@@ -107,6 +112,10 @@ final class History {
       let date = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1))
       if date <= now && seen.insert(id).inserted {
         data.dates.append(date)
+        data.turnDates[id] = date
+        if let thread = sqlite3_column_text(stmt, 3) {
+          data.threads.insert(String(cString: thread))
+        }
         if data.latest == nil { data.latest = id }
         if now.timeIntervalSince(date) < 86400
           && String(cString: sqlite3_column_text(stmt, 2)) == "inProgress"

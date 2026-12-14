@@ -53,6 +53,7 @@ func button(
 }
 
 class Shelf: ArtView {
+  var inspector: TokenDetails?
   var offset = 0, selected = 11
   var rolling = false
   private var backdrop: NSImage?
@@ -72,7 +73,7 @@ class Shelf: ArtView {
   }
   override func keyDown(with event: NSEvent) {
     switch event.keyCode {
-    case 53: window?.close()
+    case 53: if inspector != nil { inspector = nil } else { window?.close() }
     case 123, 124:
       rolling = false
       selected += event.keyCode == 123 ? -1 : 1
@@ -99,6 +100,11 @@ class Shelf: ArtView {
   }
   override func mouseDown(with e: NSEvent) {
     let p = point(e)
+    if let inspector, let app {
+      inspector.click(p, app: app)
+      needsDisplay = true
+      return
+    }
     if p.y < 55 {
       if p.x > 365 {
         window?.close()
@@ -121,7 +127,13 @@ class Shelf: ArtView {
       selected = i
       rolling = false
     } else if p.y > 281 {
-      if p.x < 133 { app?.chooseWater(self, NSPoint(x: 32, y: 570)) } else { app?.explain() }
+      if p.x < 133 {
+        app?.chooseWater(self, NSPoint(x: 32, y: 570))
+      } else if p.x < 281 && !days.isEmpty {
+        app?.showUsage(day: rolling ? Date() : days[selected], rolling: rolling)
+      } else {
+        app?.explain()
+      }
     } else if p.x < 65 {
       app?.wave()
     }
@@ -139,6 +151,10 @@ class Shelf: ArtView {
   }
   override func render() {
     guard let app else { return }
+    if let inspector {
+      inspector.draw(app, tick: tick, hover: hover)
+      return
+    }
     let now = Date()
     let cal = Calendar.current
     let current = cal.startOfDay(for: now)
@@ -236,7 +252,13 @@ class Shelf: ArtView {
       data.error ?? Vessel.comparison(v, in: .display(volume: v, count: n, water: water)), 208, 252,
       8.5, cream, .semibold)
     button(14, 288, 112, water.label + "  ▾", false, hover.y > 281 && hover.x < 133)
-    label("≈ " + ml(water.rate) + " per prompt", 137, 291, 6.7, 0xe1d2d5, .medium)
+    let records = app.pours.workload.records(day, rolling: rolling)
+    let tracked = records.filter { $0.factor != nil && $0.usage != nil }.count
+    let detail =
+      app.tokenMode
+      ? "Token details  ·  " + String(tracked) + "/" + String(n) + "  ↗"
+      : "≈ " + ml(water.rate) + " per prompt  ↗"
+    button(135, 288, 136, detail, false, hover.y > 281 && hover.x >= 133 && hover.x < 281)
     label(
       "How it works  ↗", 347, 291, 6.9, hover.y > 281 && hover.x > 270 ? cream : gold, .bold,
       center: true)

@@ -18,6 +18,9 @@ Quit the installed copy before running a development build. To test an update, r
 | --- | --- |
 | Sources/main.swift | Window placement, activity polling, menu and app lifecycle |
 | Sources/History.swift | Turn index reader, date windows, water assumptions and units |
+| Sources/Usage.swift | Incremental read-only session scanner and token counter validation |
+| Sources/Workload.swift | Daily baselines, weighting, fallback coverage and period totals |
+| Sources/TokenDetails.swift | Token and model breakdown for a period or individual prompt |
 | Sources/Pour.swift | Per-turn interpolation and calibrated vessel geometry |
 | Sources/Readout.swift | Live readings, non-interactive display layout and sample preview |
 | Sources/Companion.swift | Floating panel, dragging, pump and water animation |

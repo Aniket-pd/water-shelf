@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 — 2026-12-14
+
+- Opt into token weighting from the droplet menu. Pip responds to new local usage records when enough history is available.
+- Inspect input, caching, output, reasoning and active tokens by prompt, day and reported model.
+- See the reference workload and fallback counts. The relative estimate is experimental, and the original per-prompt mode remains available.
+
 ## 1.2.0 — 2026-12-14
 
 - Give the water estimate its own click-through pixel panel above Pip, with room for the total, capacity and current pour.

@@ -38,12 +38,14 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let library = ShelfWindow(
     contentRect: .zero, styleMask: [.borderless, .closable], backing: .buffered, defer: false)
   let history = History(), queue = DispatchQueue(label: "WaterShelf.history", qos: .utility)
+  var usageReader = UsageReader()
+  var tokenMode: Bool { defaults.bool(forKey: "tokenMode") }
   var data = Snapshot(), todayCount = 0
   var target = NSRect.zero
   var pours = PourState()
   func displayVolume(_ n: Int, day: Date, rolling: Bool = false, now: Date) -> Double {
-    if reduced { return water.volume(n) }
-    return pours.estimate(count: n, water: water, day: day, rolling: rolling, now: now)
+    return pours.estimate(
+      count: n, water: water, day: day, rolling: rolling, now: now, reduced: reduced)
   }
   var liveToday: Double {
     let now = Date()
@@ -207,11 +209,18 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   func poll() {
     if reading { return }
     reading = true
+    let enabled = tokenMode
     queue.async { [self] in
       let next = history.read()
+      let workload = enabled && next.error == nil ? usageReader.read(next) : Workload()
       DispatchQueue.main.async { [self] in
         reading = false
+        guard enabled == tokenMode else {
+          poll()
+          return
+        }
         if next.error == nil {
+          pours.update(workload, now: Date())
           pours.observe(next, now: Date())
         }
         if next.error == nil && data.error == nil
@@ -302,6 +311,7 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     updateReadout()
   }
   @objc func closing() {
+    shelf.inspector = nil
     if NSApp.isActive && returnTo?.bundleIdentifier == "com.openai.codex" { returnTo?.activate() }
     returnTo = nil
   }
@@ -317,6 +327,18 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     NSApp.activate(ignoringOtherApps: true)
     library.makeKeyAndOrderFront(nil)
     library.makeFirstResponder(shelf)
+  }
+  @objc func toggleUsage() {
+    defaults.set(!tokenMode, forKey: "tokenMode")
+    if !tokenMode {
+      shelf.inspector = nil
+      pours.update(Workload(), now: Date())
+      queue.async { [self] in usageReader = UsageReader() }
+    }
+    poll()
+  }
+  @objc func detailsToday() {
+    showUsage(day: Calendar.current.startOfDay(for: Date()), rolling: false)
   }
   @objc func toggle() {
     defaults.set(!hidden, forKey: "hidden")
@@ -364,6 +386,8 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     _ = item(data.error ?? "Today ≈ \(ml(liveToday)) · \(todayCount) prompts", nil)
     _ = item("Open Water Shelf", #selector(showShelf))
     item(water.label, nil).submenu = modes()
+    item("Weight estimates by tokens", #selector(toggleUsage)).state = tokenMode ? .on : .off
+    if tokenMode { _ = item("Today’s token details", #selector(detailsToday)) }
     menu.addItem(.separator())
     _ = item(hidden ? "Show Pip in Codex" : "Hide Pip", #selector(toggle))
     _ = item("Recenter Pip in Codex", #selector(reset))
@@ -380,13 +404,15 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     alert.informativeText = """
       The gold number shows the latest pour. The blue bar shows how full today’s container is.
 
-      Each submitted Codex prompt adds one estimate, including stopped tasks. Pip pours part of the estimate during work and finishes when the turn ends. The timing is illustrative. The waterline and quarter marks follow the container’s shape.
+      Token weighting compares uncached input plus output with your local 30-day average. Reasoning is included in output. This is a relative estimate. OpenAI does not publish a water rate for each model or token. Pip pours when usage arrives.
+
+      Missing usage or fewer than 20 prior tracked prompts? We use a fixed per-prompt estimate. Stopped tasks count. You can switch weighting off from the droplet menu.
 
       OpenAI’s July 2026 averages for ChatGPT and Codex are 0.97 mL for on-site cooling, 11 mL for US electricity generation, or 5.7 mL when reservoir evaporation is excluded. Choose one view at a time using the shelf’s lower left menu.
 
       These are estimates. The actual task, model and data center can change the amount significantly.
 
-      Water Shelf reads local Codex turn metadata only. Days start at local midnight. Last 24 hours counts prompts since this time yesterday. History reflects available records, so gaps can mean missing data.
+      Token mode also scans local session logs for usage and model metadata. No messages are displayed or sent. Days start at local midnight. Last 24 hours counts prompts since this time yesterday. History reflects available records, so gaps can mean missing data.
 
       Drag Pip to move him. Click for the shelf. Use ← and → to browse days and Esc to close.
       """

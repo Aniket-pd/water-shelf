@@ -29,6 +29,43 @@ struct PourState {
   private var streams: [String: Pour] = [:]
   private var previousLatest: String?
   private var initialized = false
+  private(set) var workload = Workload()
+  // Smooth only actual new usage increments. Idle time adds no token weight.
+  private struct Change {
+    let date: Date
+    let start: Date
+    let delta: Double
+    func remaining(_ now: Date) -> Double {
+      delta * pow(1 - min(1, max(0, now.timeIntervalSince(start) / 1.2)), 2)
+    }
+  }
+  private var changes: [String: Change] = [:]
+  mutating func update(_ next: Workload, now: Date) {
+    defer { workload = next }
+    changes = changes.filter { $0.value.remaining(now) > 0 }
+    guard next.enabled && workload.enabled else {
+      changes.removeAll()
+      return
+    }
+    for (id, r) in next.weighted
+    where r.pending || workload.weighted[id]?.pending == true
+      || abs(r.date.timeIntervalSince(now)) < 10
+    {
+      let before = workload.weighted[id]?.factor ?? 0
+      if let target = r.factor, target > before {
+        changes[id] = Change(
+          date: r.date, start: now, delta: target - before + (changes[id]?.remaining(now) ?? 0))
+      }
+    }
+  }
+  func lastUnits(on day: Date, now: Date, reduced: Bool) -> Double? {
+    guard let id = previousLatest, let r = workload.weighted[id],
+      Calendar.current.isDate(r.date, inSameDayAs: day),
+      let factor = r.factor
+    else { return nil }
+    return max(0, factor - (reduced ? 0 : changes[id]?.remaining(now) ?? 0))
+  }
+  func receiving(now: Date) -> Bool { changes.values.contains { $0.remaining(now) > 0 } }
 
   mutating func observe(_ snapshot: Snapshot, now: Date) {
     guard snapshot.error == nil else { return }
@@ -51,17 +88,23 @@ struct PourState {
 
   func estimate(
     count: Int, water: Water, day: Date, rolling: Bool = false, now: Date,
-    calendar: Calendar = .current
+    calendar: Calendar = .current, reduced: Bool = false
   ) -> Double {
-    var pending = 0.0
-    for stream in streams.values {
-      let included =
-        rolling
-        ? stream.timestamp > day.addingTimeInterval(-86400) && stream.timestamp <= day
-        : calendar.isDate(stream.timestamp, inSameDayAs: day)
-      if included { pending += 1 - stream.fraction(at: now) }
+    func includes(_ timestamp: Date) -> Bool {
+      rolling
+        ? timestamp > day.addingTimeInterval(-86400) && timestamp <= day
+        : calendar.isDate(timestamp, inSameDayAs: day)
     }
-    return max(0, water.volume(count) - water.rate * pending)
+    var units = Double(count) + workload.offset(day: day, rolling: rolling, calendar: calendar)
+    if !reduced {
+      for (id, stream) in streams where workload.weighted[id] == nil && includes(stream.timestamp) {
+        units -= 1 - stream.fraction(at: now)
+      }
+      for (id, change) in changes where workload.weighted[id] != nil && includes(change.date) {
+        units -= change.remaining(now)
+      }
+    }
+    return max(0, units * water.rate)
   }
   func lastPour(on day: Date, now: Date, calendar: Calendar = .current) -> Double? {
     streams.values.filter {
