@@ -162,3 +162,39 @@ precondition(readUsage.read(sample, now: now).records(now, rolling: false).first
 print(
   "Passed • duplicate snapshots, split writes, missing logs, multiple models, cache reads/writes, reasoning, baseline and live estimates"
 )
+
+// Keep docs/calculation.md examples reproducible against the actual estimator.
+func checkGuideExamples() {
+  let calendar = Calendar.current
+  let anchor = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_798_000_000))
+  let cutoff = calendar.date(byAdding: .day, value: -30, to: anchor)!
+  var sample = Snapshot()
+  var usage: [String: TurnUsage] = [:]
+  func add(_ id: String, _ date: Date, _ tokens: TokenCounts) {
+    sample.turnDates[id] = date
+    usage[id] = TurnUsage(models: ["example": tokens])
+  }
+  for i in 0..<100 { add("prior-\(i)", cutoff, TokenCounts(input: 4_000, requests: 1)) }
+  add("too-old", cutoff.addingTimeInterval(-1), TokenCounts(input: 50_000, requests: 1))
+  add(
+    "half", anchor,
+    TokenCounts(input: 10_000, cached: 8_500, output: 500, reasoning: 200, requests: 1))
+  var pours = PourState()
+  let first = Workload(snapshot: sample, usage: usage)
+  precondition(first.weighted["half"]?.reference == 4_000)
+  precondition(first.weighted["half"]?.usage?.tokens.active == 2_000)
+  pours.update(first, now: anchor)
+  precondition(pours.estimate(count: 1, water: .grid, day: anchor, now: anchor) == 5.5)
+  precondition(pours.estimate(count: 1, water: .onsite, day: anchor, now: anchor) == 0.485)
+  add("double", anchor, TokenCounts(input: 8_000, requests: 1))
+  sample.turnDates["missing"] = anchor
+  pours.update(Workload(snapshot: sample, usage: usage), now: anchor)
+  precondition(
+    pours.estimate(count: 3, water: .grid, day: anchor, now: anchor.addingTimeInterval(2)) == 38.5)
+  precondition(Water.grid.volume(3) == 33)
+  let bottle = Water.grid.volume(25)
+  precondition(bottle == 275 && Vessel.forAmount(bottle) == .bottle)
+  precondition(Vessel.comparison(bottle) == "55% of a 500 mL water bottle")
+}
+checkGuideExamples()
+print("Passed • calculation guide examples and 30-day cutoff")

@@ -400,27 +400,30 @@ class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
   @objc func quit() { NSApp.terminate(nil) }
   @objc func explain() {
     let alert = NSAlert()
-    alert.messageText = "Where does the water come from?"
+    let mode = tokenMode ? "Token weighting" : "Fixed amount per prompt"
+    let example =
+      tokenMode
+      ? "We subtract cached input and add output once. Reasoning is already in output. We divide these active tokens by your average over the previous 30 days, then multiply by the selected rate.\n\nFor example, 2,000 active tokens ÷ 4,000 average × \(ml(water.rate)) ≈ \(ml(water.rate / 2)).\n\nWith fewer than 20 tracked prior prompts or no usable usage at completion, we use the full rate. Open Token details to check coverage."
+      : "Multiply the number of prompts by the selected rate. For example, 25 prompts × \(ml(water.rate)) gives \(ml(water.volume(25))).\n\nFor an experimental comparison based on your recent workload, choose “Weight estimates by tokens” in the droplet menu."
+    alert.messageText = "How Water Shelf estimates water use"
     alert.informativeText = """
-      The gold number shows the latest pour. The blue bar shows how full today’s container is.
+      \(mode) · \(water.label) · \(ml(water.rate)) reference rate
 
-      Token weighting compares uncached input plus output with your local 30-day average. Reasoning is included in output. This is a relative estimate. OpenAI does not publish a water rate for each model or token. Pip pours when usage arrives.
+      \(example)
 
-      Missing usage or fewer than 20 prior tracked prompts? We use a fixed per-prompt estimate. Stopped tasks count. You can switch weighting off from the droplet menu.
-
-      OpenAI’s July 2026 averages for ChatGPT and Codex are 0.97 mL for on-site cooling, 11 mL for US electricity generation, or 5.7 mL when reservoir evaporation is excluded. Choose one view at a time using the shelf’s lower left menu.
-
-      These are estimates. The actual task, model and data center can change the amount significantly.
-
-      Token mode also scans local session logs for usage and model metadata. No messages are displayed or sent. Days start at local midnight. Last 24 hours counts prompts since this time yesterday. History reflects available records, so gaps can mean missing data.
-
-      Drag Pip to move him. Click for the shelf. Use ← and → to browse days and Esc to close.
+      The rates are averages from OpenAI’s study. Actual water use depends on the model, hardware, cooling and electricity supply. Water Shelf cannot measure it directly.
       """
     alert.addButton(withTitle: "Done")
-    alert.addButton(withTitle: "Read report")
-    if alert.runModal() == .alertSecondButtonReturn {
+    alert.addButton(withTitle: "Calculation guide")
+    alert.addButton(withTitle: "OpenAI report")
+    switch alert.runModal() {
+    case .alertSecondButtonReturn:
+      NSWorkspace.shared.open(
+        URL(string: "https://github.com/Aniket-pd/water-shelf/blob/main/docs/calculation.md")!)
+    case .alertThirdButtonReturn:
       NSWorkspace.shared.open(
         URL(string: "https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf#page=11")!)
+    default: break
     }
   }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 — 2026-12-14
+
+- Open the [calculation guide](docs/calculation.md) from the README or the app’s help dialog.
+- See a worked example for the selected water source and calculation mode.
+- Check the published examples in the automated tests. The calculation itself is unchanged.
+
 ## 1.3.0 — 2026-12-14
 
 - Opt into token weighting from the droplet menu. Pip responds to new local usage records when enough history is available.

@@ -4,6 +4,8 @@
 
 Pip is a tiny pixel-art river otter who works alongside you in Codex for Mac. When you send a prompt, Pip pumps water into a container. Click Pip to see a shelf of dated cups, bottles and pitchers, each filled according to that day's estimated water use.
 
+**[How Water Shelf calculates water use](docs/calculation.md)** · See a worked example, check your numbers and understand the limits of the estimate.
+
 ## Copy this into Codex
 
 ```text
@@ -52,18 +54,9 @@ These are separate scenarios based on July 2026 ChatGPT and Codex traffic. The U
 
 Choose **Weight estimates by tokens** in the droplet menu to opt in. Open **Token details** on the shelf to inspect any day or the last 24 hours. Use **Latest**, **Older** and **Newer** to inspect individual prompts, or **All** to see the period. The shelf button shows how many prompts were weighted out of the total. You can switch back to the fixed rate at any time.
 
-Water Shelf shows input, cache reads, reported cache writes, uncached input, generated output, reasoning within output, other output, recorded model names and the number of token increments. Model names come from turn context and may not reflect backend routing. Missing counters may be unreported. A zero for reasoning or cache writes does not prove that no such work happened.
+Water Shelf subtracts cached input, adds output once and compares the result with your average active tokens per prompt over the previous 30 days. Reasoning is already included in output. The local comparison is experimental. At least 20 tracked, finished prompts are required.
 
-**What OpenAI measured.** In [Section 3.2 and footnote 4](https://cdn.openai.com/pdf/inference-energy-and-water-use.pdf#page=7), OpenAI apportions measured GPU energy by each request’s share of active tokens on the same engine in the same hour. The study then uses facility and grid measurements to estimate water. [Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching/) describes cache reads within input. [Reasoning documentation](https://developers.openai.com/api/docs/guides/reasoning/) explains how reasoning is included in output.
-
-**What this app approximates.** Local token counts cannot reconstruct engine energy, traffic, cooling technology or electricity supply. The following comparison is specific to Water Shelf. It is not an OpenAI conversion factor.
-
-1. For each usage increment, active tokens = input − cached input + output. Count all the increments for a top-level turn. Cache writes and reasoning do not get added a second time.
-2. For each local calendar day, compute a reference using the average active tokens in tracked, finished turns over the previous 30 calendar days. This excludes the day being estimated. All model names share this baseline because verified model-specific water rates are unavailable.
-3. Multiply the selected report mean by this turn’s active tokens divided by its reference. For example, a turn with 2,000 active tokens against a local average of 4,000 receives 5.5 mL in the US grid view. A turn with twice that average receives 22 mL. These numbers describe relative workloads. They are unsuitable for comparing the actual footprints of two users or data centers.
-4. With fewer than 20 tracked prior turns or a missing final token record, use the fixed mean. When a baseline exists, a running turn waits for the first token record. Increments animate as they arrive. No water is assigned merely for waiting. A partial record can underestimate usage. Historical results can change if local logs are removed or recovered.
-
-[OpenAI’s token accounting notes](https://github.com/openai/symphony/blob/main/elixir/docs/token_accounting.md) distinguish the most recent increment from the thread-wide total. The reader checks the latter for repeats and sums only valid new increments. A usage increment need not correspond to one tool call.
+For example, a 2,000-active-token prompt against a 4,000-token reference receives half the selected mean, or 5.5 mL in the US grid view. The [calculation guide](docs/calculation.md) explains model reporting, fallback prompts, live updates and the difference between OpenAI’s measurements and this app’s estimates.
 
 ## Privacy and compatibility
 
